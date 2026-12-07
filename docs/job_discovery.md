@@ -9,6 +9,13 @@ sources reached, unique candidates, reviews, decision counts, reasons and promis
 leads by source. Search Coverage includes provider attempts. Saved captures retain
 their original dates. Completing planned sources does not imply exhaustive coverage.
 
+Run Summary also counts newly discovered URLs matching target titles and either the
+Halifax area or Canada-remote location, plus title matches whose location remains
+unresolved. These counts use discovery evidence before fit and application-form
+requirements. Known duplicates, possible duplicates and confirmed closures are
+excluded. A URL found by multiple sources is credited to each source and counted
+once in the overall total.
+
 Web search uses Brave's supported API when `BRAVE_SEARCH_API_KEY` is present in
 the process environment, with DuckDuckGo HTML as fallback. Without that key,
 DuckDuckGo remains the sole provider. Configure credentials privately in your
@@ -69,9 +76,12 @@ Run:
 
 Private `benchmark-RUN.json` records overall/per-source recall, each hit's filtering
 decision and missed URLs. Recognized ATS aliases count as hits. This measures
-retrieval into the candidate pipeline, including unreported saved leads,
-independently of recommendation qualification. Inspect Search Coverage to investigate
-misses; missing a posting does not establish closure. Refresh references as jobs
+retrieval into the candidate pipeline from sources checked or captures supplied for
+the run, independently of recommendation qualification. Keep reference postings out
+of input captures when testing independent discovery. Inspect Search Coverage to investigate
+misses. For non-ATS references, include an optional `source_url` for the employer's
+career listing so the benchmark can report whether that source was checked and reached.
+Refresh references as jobs
 change. Synthetic regression tests check failure handling and matching, but do not
 establish real-world recall. Run manifests retain summary counts for comparison
 across runs.

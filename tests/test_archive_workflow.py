@@ -34,7 +34,7 @@ def records(path):
     return names, result
 
 
-def test_rejected_last_even_after_review_and_with_invalid_job(tmp_path):
+def test_rejected_last_even_with_invalid_job(tmp_path):
     source, output = tmp_path / "input.xlsx", tmp_path / "output.xlsx"
     make_source(source)
     update_workbook(source, output, [], as_of=date(2026, 10, 15), offline=True)
@@ -49,7 +49,7 @@ def test_cli_archives_old_files_and_exports_one_current_tab(tmp_path, monkeypatc
     make_source(source)
     intermediate.write_bytes(b"Old version bytes")
     before = fingerprint(source)
-    assert cli.main(["update", "--workbook", str(source), "--output", str(tmp_path / "next.xlsx"), "--offline"]) == 0
+    assert cli.main(["update", "--workbook", str(source), "--output", str(tmp_path / "next.xlsx"), "--as-of", "2026-10-15", "--offline"]) == 0
     assert sorted(p.name for p in tmp_path.glob("*.xlsx")) == ["next.xlsx"]
     assert fingerprint(tmp_path / "archive" / "latest.xlsx") == before
     assert (tmp_path / "archive" / "intermediate.xlsx").read_bytes() == b"Old version bytes"
@@ -113,7 +113,7 @@ def test_concurrent_edits_prevent_archiving_newer_user_changes(tmp_path, monkeyp
         wb.close()
         return result
     monkeypatch.setattr(cli, "update_workbook", changed)
-    assert cli.main(["update", "--workbook", str(source), "--output", str(tmp_path / "next.xlsx"), "--offline"]) == 2
+    assert cli.main(["update", "--workbook", str(source), "--output", str(tmp_path / "next.xlsx"), "--as-of", "2026-10-15", "--offline"]) == 2
     assert "Input workbook changed" in capsys.readouterr().err
     assert source.exists() and not (tmp_path / "archive").exists()
     wb = load_workbook(source)

@@ -18,7 +18,8 @@ SECONDARY = ['Technical Project Manager','IT Program Manager','Director of Engin
              'Program Manager','Delivery Manager','Change Management Manager']
 BOARDS = ['linkedin.com/jobs','ca.indeed.com','wellfound.com','welcometothejungle.com','builtin.com',
           'remote.co','weworkremotely.com','remoteok.com','workintech.ca','careerbeacon.com','digitalnovascotia.com',
-          'jobs.novascotia.ca','jobs.smartrecruiters.com','myworkdayjobs.com','bamboohr.com','jobvite.com','icims.com']
+          'jobs.novascotia.ca','jobs.smartrecruiters.com','myworkdayjobs.com','bamboohr.com','jobvite.com','icims.com',
+          'job-boards.greenhouse.io','jobs.ashbyhq.com','jobs.lever.co']
 # Discovery seeds, not claims that an employer currently has a suitable vacancy.
 EMPLOYERS = {
     'saas': 'Clio Jobber JaneApp Thinkific D2L AbsorbSoftware FreshBooks Hootsuite Unbounce Vidyard 1Password Ada Loopio Docebo Float TouchBistro Lightspeed Coveo Rewind Plooto',
@@ -31,6 +32,8 @@ EMPLOYERS = {
 
 def plan():
     queries = [('title', f'"{title}" (Canada remote OR Halifax) jobs -filetype:pdf') for title in PRIMARY + SECONDARY]
+    queries += [('Halifax area', f'"{title}" (Halifax OR Dartmouth OR Bedford OR "Nova Scotia") careers -filetype:pdf')
+                for title in [*PRIMARY, 'IT Project Manager', 'Director of Technology', 'Change Manager', 'Delivery Manager']]
     queries += [('related title', f'\"{title}\" Canada remote careers') for title in ['DevOps Manager','Site Reliability Engineering Manager','Developer Experience Manager','Head of Engineering','Cloud Engineering Manager','Manager, Infrastructure','Engineering Enablement Lead']]
     queries += [('board', f'site:{board} ("engineering manager" OR "technical program manager" OR "delivery manager") (Canada OR Halifax)') for board in BOARDS]
     queries += [('specialization', f'("engineering manager" OR "program manager") {term} Canada remote careers')
@@ -72,7 +75,9 @@ def ats_board(platform, board, client):
         data = client.get(f'https://api.ashbyhq.com/posting-api/job-board/{quote(board)}', True)
         for j in data['jobs']:
             if j.get('isListed') is False: continue
-            yield Posting(j['jobUrl'],board,j['title'],j.get('descriptionPlain',''),j.get('location',''),
+            locations = [j.get('location')] + [entry.get('location') for entry in (j.get('secondaryLocations') or [])]
+            location = '; '.join(dict.fromkeys(label for label in locations if label))
+            yield Posting(j['jobUrl'],board,j['title'],j.get('descriptionPlain',''),location,
                           'remote' if j.get('isRemote') else 'unknown',source=f'Ashby board:{board}',full_text=bool(j.get('descriptionPlain')),
                           application_evidence='Listed in public employer ATS feed')
 
@@ -129,10 +134,14 @@ def employer_page(url,client):
 
 # Public starting points, checked afresh; these are not availability claims.
 SEED_SOURCES = [
+    {'url':'https://careers.cognizant.com/global-en/jobs/?location=Halifax'}
+] + [
     {'platform':'greenhouse','board':x} for x in
-    ['clio','gitlab','grafanalabs','tailscale','affirm','colabsoftware','coconutsoftware','stackadapt']
+    ['colabsoftware','coconutsoftware','stackadapt','clio','gitlab','grafanalabs','tailscale','affirm',
+     'domains','openmined','nmi','phaidra']
 ] + [{'platform':'lever','board':x} for x in ['fullscript','pointclickcare','sprypointservices']] + [
-    {'platform':'ashby','board':x} for x in ['1password','jane','wealthsimple']
+    {'platform':'ashby','board':x} for x in
+    ['1password','jane','wealthsimple','cohere','lightspeedhq','pencil','procurify']
 ]
 
 

@@ -25,6 +25,7 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
     run=datetime.now().strftime('%Y%m%d-%H%M%S-%f'); checked=date.today().isoformat()
     before=fingerprint(source)
     store=Store(private/'discovery.sqlite3'); coverage=[]; results=[]; candidates={}
+    discovery_sources={}
     try:
         imported=store.import_workbook(source)
         for old in sorted((folder/'archive').glob('*.xlsx')):
@@ -54,16 +55,18 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
         if reviews:
             for item in json.loads(Path(reviews).read_text(encoding='utf-8')):
                 p=Posting(**item['posting']); reviewed[canonical(p.url)]=item
-        def add(p):
+        def add(p, source_label=None):
             try: key=canonical(p.url)
             except ValueError: return
+            if source_label:
+                discovery_sources.setdefault(key,set()).add(source_label)
             old=store.db.execute('SELECT first_seen FROM findings WHERE key=?',(p.key,)).fetchone()
             p.discovered=old[0] if old else p.discovered or checked
             if key not in candidates or (p.full_text and not candidates[key].full_text): candidates[key]=p
         # Only retry leads that have never appeared in a completed report.
         for payload, in store.db.execute("SELECT payload FROM findings WHERE state='verification' AND reported_on IS NULL"):
             add(Posting(**json.loads(payload)))
-        for p in capture_postings(captures): add(p)
+        for p in capture_postings(captures): add(p,p.source)
         if captures:
             for meta in sorted(Path(captures).glob('*.meta.json')):
                 c=json.loads(meta.read_text(encoding='utf-8'))
@@ -111,7 +114,7 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
                     remaining.extend(selected[query_index:])
                     break
                 found,attempts,complete=providers.search(query)
-                for p in found: add(p)
+                for p in found: add(p,query)
                 if not complete: remaining.append((method,query))
                 coverage.append(dict(source=query,method=method,checked=checked,discovered=len(found),assessed=0,
                                      status='success' if complete else 'failed',kind='web query',attempts=attempts,
@@ -121,11 +124,12 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
             coverage.append(dict(source='Query scheduling',method='Query budget',checked=checked,
                                  discovered=0,assessed=0,kind='schedule',deferred=len(remaining),planned=len(combined),selected=len(selected),
                                  error=f'{len(remaining)} unfinished queries saved for later runs' if remaining else ''))
-            boards=set()
+            priority_boards=[]
             for entry in load_sources(private/'employer-sources.json'):
                 if entry.get('platform'):
-                    boards.add((entry['platform'],entry['board']))
+                    priority_boards.append((entry['platform'],entry['board']))
                 if entry.get('url'): add(Posting(entry['url'],source='Employer source inventory'))
+            boards=set(priority_boards)
             careers_file=private/'learned-careers.json'
             known_careers=json.loads(careers_file.read_text()) if careers_file.exists() else []
             for url in known_careers: add(Posting(url,source='Saved employer careers page'))
@@ -142,7 +146,7 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
                 try:
                     found,new_boards=employer_page(p.url,client)
                     boards.update(new_boards)
-                    for candidate in found: add(candidate)
+                    for candidate in found: add(candidate,p.url)
                     error=''
                 except (ValueError,OSError) as exc:
                     found=[]; error=str(exc)
@@ -162,18 +166,25 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
             inventory=private/'learned-boards.json'
             if inventory.exists(): boards.update(tuple(x) for x in json.loads(inventory.read_text()))
             inventory.write_text(json.dumps(sorted(boards),indent=2))
-            for platform,board in sorted(boards):
+            for platform,board in dict.fromkeys([*priority_boards,*sorted(boards)]):
+                label=f'{platform}:{board}'
                 try:
                     found=list(ats_board(platform,board,client))
-                    for p in found: add(p)
+                    for p in found: add(p,label)
                     error=''
                 except (ValueError,OSError,KeyError) as exc:
                     found=[];error=str(exc)
-                coverage.append(dict(source=f'{platform}:{board}',method='Public employer ATS feed',checked=checked,discovered=len(found),assessed=0,error=error))
+                coverage.append(dict(source=label,method='Public employer ATS feed',checked=checked,discovered=len(found),assessed=0,error=error))
         for category,names in EMPLOYERS.items():
             for name in names.split(): store.db.execute('INSERT OR IGNORE INTO employers VALUES(?,?,?,?)',(name,'',category,checked))
         progress(f'{len(candidates)} unique candidate URLs discovered; applying exclusions before role assessment.')
-        for index,p in enumerate(candidates.values(),1):
+        from collections import Counter
+        from .reporting import discovery_scope
+        scoped_by_source=Counter()
+        unresolved_by_source=Counter()
+        scope_totals=Counter()
+        discovered_results=[]
+        for index,(candidate_url,p) in enumerate(candidates.items(),1):
             progress(f'[{index}/{len(candidates)}] {p.company} {p.title}')
             state,reason=store.duplicate(p); review={}
             hard_exclusion=exclusion_reason(p)
@@ -223,6 +234,15 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
                         review=item['review']
                     except (ValueError,TypeError,KeyError): pass
             results.append((p,state,reason,review))
+            sources=discovery_sources.get(candidate_url,())
+            if sources:
+                discovered_results.append((p,state,reason,review))
+                scope=discovery_scope(p,state,reason)
+                scope_totals[scope]+=1
+                if scope=='in scope':
+                    scoped_by_source.update(sources)
+                elif scope=='location unresolved':
+                    unresolved_by_source.update(sources)
             store.record(p,state,reason,review,run)
             if p.company:
                 store.db.execute('INSERT OR IGNORE INTO employers VALUES(?,?,?,?)',(p.company,p.url,'discovered',checked))
@@ -237,23 +257,29 @@ def _run_search(folder, *, workbook=None,captures=None,reviews=None,offline=Fals
             final.append((p,state,reason,review))
         coverage.append(dict(source='Grounded candidate review',method='Exact-quotation validated review',checked=checked,
                              discovered=len(candidates),assessed=sum(bool(r[3]) for r in final),error='No hiring probabilities; uncertainty holds recommendations.'))
-        for c in coverage: store.coverage(run,c)
+        discovery_metrics=dict(new_in_scope=scope_totals['in scope'],
+                               new_location_unresolved=scope_totals['location unresolved'],
+                               new_in_scope_by_source=dict(sorted(scoped_by_source.items())),
+                               new_location_unresolved_by_source=dict(sorted(unresolved_by_source.items())))
         if fingerprint(source)!=before: raise ValueError('Input workbook changed during search; rerun with latest edits')
         if benchmark_file:
             from .benchmark import evaluate_discovery
-            benchmark=evaluate_discovery(json.loads(Path(benchmark_file).read_text(encoding='utf-8')),final)
+            fresh_ids={id(r[0]) for r in discovered_results}
+            benchmark=evaluate_discovery(json.loads(Path(benchmark_file).read_text(encoding='utf-8')),
+                                         [r for r in final if id(r[0]) in fresh_ids],coverage)
             (private/f'benchmark-{run}.json').write_text(json.dumps(benchmark,indent=2),encoding='utf-8')
             coverage.append(dict(source='Discovery benchmark',method='Reference posting recall',checked=checked,
                                  discovered=benchmark['found'],assessed=0,error=f"Found {benchmark['found']} of {benchmark['total']} reference postings; misses recorded in benchmark JSON"))
         # Keep duplicate decisions in the private audit history, without showing
         # previously reviewed links again in any result tab or CSV.
-        outputs=export(private/'reports',run,[r for r in final if r[1]!='duplicate'],coverage)
+        for c in coverage: store.coverage(run,c)
+        outputs=export(private/'reports',run,[r for r in final if r[1]!='duplicate'],coverage,discovery_metrics=discovery_metrics)
         for p,state,reason,review in final:
             if state in {'recommended','verification'}: store.db.execute('UPDATE findings SET reported_on=? WHERE key=?',(run,p.key))
         manifest={'run':run,'workbook':str(source),'workbook_sha256':before,'imported_rows':imported,
                   'discovered':len(candidates),'recommended':sum(r[1]=='recommended' for r in final),
                   'verification':sum(r[1]=='verification' for r in final),'requests':client.calls,
-                  'assessed':sum(bool(r[3]) for r in final),'summary':coverage_summary(final,coverage),'outputs':[str(p) for p in outputs]}
+                  'assessed':sum(bool(r[3]) for r in final),'summary':coverage_summary(final,coverage,discovery_metrics),'outputs':[str(p) for p in outputs]}
         (private/f'run-{run}.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
         progress(json.dumps(manifest,indent=2)); return outputs
     finally: store.close()

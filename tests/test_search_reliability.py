@@ -58,10 +58,12 @@ def test_small_budget_covers_groups_and_rotates_within_groups():
 
 
 def test_report_prominently_labels_incomplete_run_and_shows_unreviewed_lead(tmp_path):
-    coverage=[dict(source='query',method='title',kind='web query',status='failed',attempts=[{}],error='HTTP 202')]
+    coverage=[dict(source='query',method='title',kind='web query',status='failed',
+                   attempts=[{'provider':'DuckDuckGo HTML','error':'HTTP 202'}],error='HTTP 202')]
     results=[(Posting('https://example.com/role','Example','Engineering Manager'),'verification','Location evidence needed',{})]
     xlsx,md=export(tmp_path,'incomplete',results,coverage)
     assert '**Search incomplete**' in md.read_text()
+    assert 'Web search completed zero queries. DuckDuckGo HTML: HTTP 202' in md.read_text()
     assert 'Location evidence needed' in md.read_text()
     wb=load_workbook(xlsx)
     assert wb['Run Summary']['B2'].value=='Search incomplete'
@@ -73,10 +75,14 @@ def test_report_prominently_labels_incomplete_run_and_shows_unreviewed_lead(tmp_
 def test_benchmark_matches_ats_alias_even_if_job_is_filtered():
     results=[(Posting('https://job-boards.greenhouse.io/demo/jobs/123'),'duplicate','Already tracked',{})]
     report=evaluate_discovery([{'url':'https://example.com/job?gh_jid=123','source':'employer'},
-                               {'url':'https://example.com/missed','source':'board'}],results)
+                               {'url':'https://example.com/missed','source':'board',
+                                'source_url':'https://example.com/jobs'}],results,
+                              [{'source':'https://example.com/jobs','method':'Direct employer career-page links',
+                                'error':'HTTP 503'}])
     assert report['recall']==0.5
     assert report['postings'][0]['state']=='duplicate'
     assert report['sources']['board']=={'found':0,'total':1}
+    assert report['postings'][1]['reason']=='Expected source could not be read: HTTP 503'
 
 
 def test_documented_ashby_api_does_not_request_authenticated_root_robots():
@@ -97,6 +103,20 @@ def test_documented_ashby_api_does_not_request_authenticated_root_robots():
         client.get('https://api.ashbyhq.com/posting-api/job-board/demo',True)
 
 
+def test_ashby_canada_secondary_location_survives_discovery_filter():
+    from job_search_assistant.searching.discovery import ats_board
+    from job_search_assistant.searching.eligibility import exclusion_reason
+    from job_search_assistant.searching.reporting import discovery_scope
+
+    job = dict(jobUrl='https://jobs.ashbyhq.com/demo/role', title='Technical Program Manager',
+               location='USA', secondaryLocations=[{'location': 'Canada'}], isRemote=True)
+    client = SimpleNamespace(get=lambda *args: {'jobs': [job]})
+    posting, = ats_board('ashby', 'demo', client)
+    assert posting.location == 'USA; Canada'
+    assert exclusion_reason(posting) == ''
+    assert discovery_scope(posting, 'verification', 'Application check pending') == 'in scope'
+
+
 def test_failed_queries_persist_and_independent_inventory_still_runs(tmp_path,monkeypatch):
     from job_search_assistant.searching import engine, discovery
     tracker=tmp_path/'tracker.xlsx'
@@ -110,7 +130,10 @@ def test_failed_queries_persist_and_independent_inventory_still_runs(tmp_path,mo
     boards=[]
     def feed(platform,board,client):
         boards.append((platform,board))
-        return [Posting('https://example.com/role','Example','Engineering Manager',location='Canada')]
+        return [
+            Posting('https://example.com/role','Example','Engineering Manager',location='Canada (Remote)'),
+            Posting('https://example.com/other','Other','Technical Program Manager',location='Canada'),
+        ]
     monkeypatch.setattr(engine,'ats_board',feed)
     monkeypatch.setattr(engine,'enrich',lambda p,c:p)
     monkeypatch.delenv('BRAVE_SEARCH_API_KEY',raising=False)
@@ -119,4 +142,8 @@ def test_failed_queries_persist_and_independent_inventory_still_runs(tmp_path,mo
     assert ['title','query'] in json.loads((private/'pending-queries.json').read_text())
     assert boards==[('greenhouse','demo')]
     assert 'Search incomplete' in outputs[1].read_text()
+    assert 'New postings matching target titles and location: 1.' in outputs[1].read_text()
+    manifest=json.loads(next(private.glob('run-*.json')).read_text())
+    assert manifest['summary']['new_in_scope_by_source']=={'greenhouse:demo':1}
+    assert manifest['summary']['new_location_unresolved_by_source']=={'greenhouse:demo':1}
     assert json.loads((private/'learned-boards.json').read_text())==[['greenhouse','demo']]

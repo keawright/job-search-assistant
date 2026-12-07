@@ -684,7 +684,7 @@ def update_workbook(source: Path, output: Path, urls: list[str], *, as_of: date,
             if raw_status == "elapsed-rejected":
                 v["Assistant priority reasons"] = "Application aged at least one calendar month: Elapsed-Rejected is a tracking assumption, not a confirmed employer rejection."
         source_order = {id(record): i for i, record in enumerate(records)}
-        section_order = {"Interviewing": -1, "Applied": 0, "Outstanding": 1, "Review": 2, "Closed": 3, "Rejected": 4, "Elapsed-Rejected": 5}
+        section_order = {"Interviewing": -3, "Applied": -2, "Outstanding": 1, "Review": 2, "Elapsed-Rejected": 3, "Closed": 4, "Rejected": 5}
         output_records.sort(key=lambda r: (section_order[r.values["Assistant section"]],
                             r.values["Assistant priority"] if r.values["Assistant section"] == "Outstanding" else source_order[id(r)]))
         # A numeric recommendation requires an actual contextual assessment.
@@ -706,13 +706,10 @@ def update_workbook(source: Path, output: Path, urls: list[str], *, as_of: date,
         def display_order(record):
             section = record.values["Assistant section"]
             order = record.values["Apply order"]
-            if section == "Interviewing":
-                return (-1, source_order[id(record)])
-            if section == "Applied":
-                return (0, source_order[id(record)])
             if isinstance(order, int):
-                return (1, order)
-            return ({"Closed": 3, "Rejected": 4, "Elapsed-Rejected": 5}.get(section, 2), section_order[section], source_order[id(record)])
+                return (section_order["Outstanding"], order)
+            return (section_order["Review"] if section == "Outstanding" else section_order[section],
+                    section_order[section], source_order[id(record)])
         output_records.sort(key=display_order)
         if QUEUE_SHEET in wb.sheetnames:
             index = 1

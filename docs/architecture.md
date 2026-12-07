@@ -90,5 +90,5 @@ creation and byte verification. Earlier tabs remain in those archived files.
 An ambiguous current file selection is refused; callers can identify the latest
 edited workbook explicitly. The low-level workbook function can still retain all
 tabs; the CLI offers `--keep-history-tabs` for formula dependencies. Excel output
-orders Interviewing, Applied, Outstanding, Review, Closed, Rejected, and
-Elapsed-Rejected. Interviewing retains input order and stays above Applied.
+orders Interviewing, Applied, Outstanding, Review, Elapsed-Rejected, Closed, and
+Rejected. Interviewing retains input order and stays above Applied.

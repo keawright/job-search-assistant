@@ -134,8 +134,8 @@ current output and original input before retrying with an explicit source.
   priority; other review-blocked jobs receive no numeric recommendation either.
   Assistant assessment status distinguishes Complete, Partial, and Needs assessment.
   Legacy Why this fits/Gaps notes remain available as reassessment evidence but
-  are not automatically converted to ratings. Interviewing jobs stay first, followed by Applied; Closed
-  and Rejected stay at the bottom.
+  are not automatically converted to ratings. Interviewing jobs stay first, followed by Applied.
+  Elapsed-Rejected and Closed follow Review, with Rejected at the bottom.
   Applied, Closed, Rejected, and other custom statuses display `-`. Use Manual
   priority to request a different position for an actionable job.
 - **Applied aging:** every update, including offline, changes Applied to

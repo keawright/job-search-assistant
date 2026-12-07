@@ -31,7 +31,7 @@ def test_one_calendar_month(applied, as_of, expected):
         assert "aging skipped" in record.flags[0]
 
 
-def test_aging_persists_moves_to_bottom_and_preserves_user_fields(tmp_path):
+def test_aging_persists_moves_below_active_jobs_and_preserves_user_fields(tmp_path):
     source, output, again = [tmp_path / name for name in ["source.xlsx", "output.xlsx", "again.xlsx"]]
     wb = Workbook()
     ws = wb.active
@@ -50,13 +50,13 @@ def test_aging_persists_moves_to_bottom_and_preserves_user_fields(tmp_path):
         ws = wb["Assistant queue"]
         data = list(ws.values)
         rows = [dict(zip(data[0], values)) for values in data[1:]]
-        assert [row["Company"] for row in rows] == ["Interview", "Recent", "Rejected", "Old"]
-        old = rows[-1]
+        assert [row["Company"] for row in rows] == ["Interview", "Recent", "Old", "Rejected"]
+        old = rows[-2]
         assert old["Application status"] == old["Assistant section"] == "Elapsed-Rejected"
         assert old["Apply order"] == "-"
         assert old["Applied Date"].date() == date(2026, 9, 20)
         assert old["My notes"] == "Keep notes"
         assert old["Outcome Reason"] == "Keep outcome"
         assert "not a confirmed" in old["Assistant priority reasons"]
-        assert ws.cell(ws.max_row, data[0].index("Application status") + 1).comment.text == "Keep annotation"
+        assert ws.cell(ws.max_row - 1, data[0].index("Application status") + 1).comment.text == "Keep annotation"
         wb.close()

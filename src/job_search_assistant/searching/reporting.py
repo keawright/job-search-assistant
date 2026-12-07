@@ -5,6 +5,10 @@ import csv
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, PatternFill, Alignment
+import re
+
+from .eligibility import location_gate, title_gate
+from .verification import current_closure_verified
 
 HEADERS=['Company','Job title','Location','Remote/hybrid/on-site','Salary range','Job posting date',
          'Date discovered','Fit classification','Fit score','Why I am a good fit','Potential concerns',
@@ -30,22 +34,44 @@ def row(posting,state,reason,review):
             posting.application_verification_method,posting.application_verification_evidence]
 
 
-def coverage_summary(results, coverage):
+def discovery_scope(posting, state, reason):
+    if (state == 'duplicate' or reason.startswith('Possible company/title duplicate:')
+            or current_closure_verified(posting) or not title_gate(posting.title)
+            or reason.startswith(('Career/search index', 'Document search result'))):
+        return ''
+    location, _ = location_gate(posting.description, posting.location)
+    if location == 'ineligible':
+        return ''
+    if (location == 'eligible'
+            or re.search(r'\b(?:halifax|dartmouth|bedford)\b', posting.location, re.I)
+            or (posting.arrangement.casefold() == 'remote'
+                and re.search(r'\bcanada\b', posting.location, re.I))):
+        return 'in scope'
+    return 'location unresolved'
+
+
+def coverage_summary(results, coverage, discovery_metrics=None):
     from collections import Counter
     queries=[c for c in coverage if c.get('kind')=='web query']
     sources=[c for c in coverage if c.get('method') in {'Public employer ATS feed','Direct employer career-page links'}]
     failed=sum(c.get('status')!='success' for c in queries)+sum(bool(c.get('error')) for c in sources)
     deferred=sum(c.get('deferred',0) for c in coverage)
     status='Search incomplete' if failed or deferred or not (queries or sources) else 'Planned sources completed; coverage is not exhaustive'
+    completed=sum(c.get('status')=='success' for c in queries)
+    provider_errors=dict.fromkeys(f"{attempt['provider']}: {attempt['error']}"
+                                  for query in queries for attempt in query.get('attempts',[])
+                                  if attempt.get('provider') and attempt.get('error'))
     return dict(status=status,queries_planned=sum(c.get('planned',0) for c in coverage) or len(queries),queries_attempted=sum(bool(c.get('attempts')) for c in queries),
-                queries_completed=sum(c.get('status')=='success' for c in queries),queries_pending=deferred,
+                queries_completed=completed,queries_pending=deferred,
+                **({'web_search_failure': '; '.join(provider_errors)} if not completed and provider_errors else {}),
                 sources_checked=len(sources),sources_reached=sum(not c.get('error') for c in sources),
                 unique_candidates=len(results),assessed=sum(bool(r[3]) for r in results),
                 decisions=dict(Counter(r[1] for r in results)),reasons=dict(Counter(r[2] for r in results)),
-                leads_by_source=dict(Counter(r[0].source for r in results if r[1] in {'recommended','verification'})))
+                leads_by_source=dict(Counter(r[0].source for r in results if r[1] in {'recommended','verification'})),
+                **(discovery_metrics or {}))
 
 
-def export(folder,run,results,coverage,*,title="New job opportunities"):
+def export(folder,run,results,coverage,*,title="New job opportunities",discovery_metrics=None):
     from .eligibility import exclusion_reason
     results=[(p,'rejected',exclusion_reason(p),review)
              if state in {'recommended','verification'} and exclusion_reason(p) else (p,state,reason,review)
@@ -60,7 +86,7 @@ def export(folder,run,results,coverage,*,title="New job opportunities"):
     folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
     xlsx=folder/f'job-search-{run}.xlsx'; md=folder/f'job-search-{run}.md'
     if xlsx.exists() or md.exists(): raise FileExistsError('Search report already exists')
-    summary=coverage_summary(results,coverage)
+    summary=coverage_summary(results,coverage,discovery_metrics)
     wb=Workbook(); wb.remove(wb.active)
     summary_ws=wb.create_sheet('Run Summary')
     summary_ws.append(['Measure','Result'])
@@ -106,6 +132,8 @@ def export(folder,run,results,coverage,*,title="New job opportunities"):
            f'{len(recommendations)} recommendations; {sum(r[1]=="verification" for r in results)} need verification.',
            'Fit score is an ordinal label (Strong=4, Good=3), not a hiring probability.',
            'Posting dates remain blank when unknown; crawl/update dates are not original posting dates.','']
+    if summary.get('web_search_failure'):
+        lines.insert(3,'Web search completed zero queries. '+summary['web_search_failure'])
     for i,(p,state,reason,review) in enumerate(recommendations[:20],1):
         lines += [f'## {i}. {p.company} — {p.title}',f'[{reason}]({p.url})',review['assessment']['summary'],
                   'Concerns: '+ '; '.join(review['assessment']['uncertainties']), '']
@@ -121,6 +149,9 @@ def export(folder,run,results,coverage,*,title="New job opportunities"):
               f"- Web queries: {summary['queries_planned']} planned; {summary['queries_completed']} completed; {summary['queries_attempted']} attempted; {summary['queries_pending']} pending.",
               f"- Employer sources: {summary['sources_reached']} reached of {summary['sources_checked']} checked.",
               f"- Unique candidates: {summary['unique_candidates']}; grounded reviews: {summary['assessed']}."]
+    if discovery_metrics is not None:
+        lines += [f"- New postings matching target titles and location: {summary['new_in_scope']}.",
+                  f"- New postings matching target titles with location unresolved: {summary['new_location_unresolved']}."]
     for state,count in summary['decisions'].items(): lines.append(f'- {state}: {count}')
     lines += ['','## Decision reasons']
     for reason,count in sorted(summary['reasons'].items(),key=lambda x:-x[1]): lines.append(f'- {count}: {reason}')

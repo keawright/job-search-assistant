@@ -1,21 +1,36 @@
 """Measure discovery recall independently of fit and recommendation decisions."""
 from .normalization import identities
+from .discovery import board_from_url
 
 
-def evaluate_discovery(references, results):
+def evaluate_discovery(references, results, coverage=()):
     observed = []
     for posting, state, reason, review in results:
         keys = set()
         for url in [posting.url] + posting.aliases:
             keys.update(identities(url))
-        observed.append((keys, state, reason))
+        observed.append((keys, state, reason, posting.source))
+    sources_checked = {row['source']: row for row in coverage
+                       if row['method'] in {'Public employer ATS feed', 'Direct employer career-page links'}}
     rows = []
     for reference in references:
-        keys = identities(reference['url'])
+        url = reference['url']
+        keys = identities(url)
         match = next((r for r in observed if r[0] & keys), None)
-        rows.append(dict(url=reference['url'], source=reference.get('source', 'unspecified'),
+        board = board_from_url(url)
+        expected = reference.get('source_url') or (':'.join(board) if board else '')
+        check = sources_checked.get(expected)
+        if match:
+            reason = match[2]
+        elif check is None:
+            reason = 'Expected direct source not checked' if expected else 'No matching posting retrieved; expected direct source unspecified'
+        elif check.get('error'):
+            reason = 'Expected source could not be read: ' + check['error']
+        else:
+            reason = 'Expected source reached, but no matching posting was retrieved'
+        rows.append(dict(url=url, source=reference.get('source', 'unspecified'),
                          found=bool(match), state=match[1] if match else 'not discovered',
-                         reason=match[2] if match else 'No matching URL or recognized ATS identity retrieved; inspect source coverage'))
+                         reason=reason, expected_source=expected, observed_source=match[3] if match else ''))
     found = sum(r['found'] for r in rows)
     sources = {}
     for row in rows:

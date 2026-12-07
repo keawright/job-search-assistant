@@ -48,8 +48,8 @@ Add one employer posting URL per line to the local `new_urls.txt` file. Then run
 
 The command reads the sole current `.xlsx` file in this folder, writes a new
 timestamped workbook, then moves older workbooks into `archive/`. Open
-**Assistant queue** in the new file. Interviewing comes first, then Applied, Outstanding, Review,
-and **Rejected at the very bottom**. Existing output names are refused.
+**Assistant queue** in the new file. Interviewing comes first, then Applied, Outstanding, Review, Elapsed-Rejected,
+Closed, and Rejected. Existing output names are refused.
 New jobs have extracted facts and review
 flags; configured automatic assessment compares their role evidence with your
 resume. Unchanged saved assessments are reused. See
@@ -62,9 +62,9 @@ Assessed actionable jobs receive numbers and are sorted by that number; entirely
 unassessed jobs show **Needs assessment**, with no numeric Assistant priority.
 Review-blocked jobs are not given a numeric application recommendation. The
 **Assistant assessment status** column distinguishes Complete, Partial, and
-Needs assessment. Interviewing jobs appear first, followed by Applied; Closed and Rejected remain at the bottom and display `-` for Apply order.
+Needs assessment. Interviewing, Applied, Rejected, Elapsed-Rejected, and Closed jobs display `-` for Apply order.
 On every update (including offline), Applied jobs at least one calendar month past
-their Applied Date become **Elapsed-Rejected** and move to the very bottom with
+their Applied Date become **Elapsed-Rejected** and move below Review with
 `-` for Apply order. Month-end anniversaries use the last day of the next month.
 This is an aging convention, not confirmation from the employer. Missing,
 unreadable, or future application dates keep Applied and receive a review flag.
