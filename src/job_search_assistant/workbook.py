@@ -763,10 +763,18 @@ def update_workbook(source: Path, output: Path, urls: list[str], *, as_of: date,
         target.auto_filter.ref = target.dimensions
         target.sheet_properties.pageSetUpPr.fitToPage = True
         if compact:
-            if any(c.data_type == "f" and "!" in str(c.value) for row in target for c in row):
-                raise ValueError("Single-tab export cannot preserve cross-sheet formulas; use --keep-history-tabs")
-            for old_sheet in list(wb.worksheets):
-                if old_sheet is not target and old_sheet.title.strip().casefold() != "rejected":
+            retained = [target, *(ws for ws in wb.worksheets if ws.title.strip().casefold() == "rejected")]
+            has_cross_sheet_formulas = any(
+                cell.data_type == "f" and "!" in str(getattr(cell.value, "text", cell.value))
+                for ws in retained for row in ws for cell in row
+            )
+            if has_cross_sheet_formulas:
+                if progress:
+                    progress("Keeping workbook tabs to preserve cross-sheet formulas.")
+            else:
+                for old_sheet in list(wb.worksheets):
+                    if old_sheet in retained:
+                        continue
                     wb.remove(old_sheet)
         wb.active = 0
         output.parent.mkdir(parents=True, exist_ok=True)

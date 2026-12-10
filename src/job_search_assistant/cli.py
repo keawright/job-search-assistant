@@ -71,7 +71,7 @@ def main(argv=None):
     update.add_argument("--reassess", action="store_true", help="Request fresh automatic assessments instead of reusing saved results; manual inputs stay intact")
     update.add_argument("--offline", action="store_true", help="Import and rank without making network requests")
     update.add_argument("--refresh", action="store_true", help="Compatibility option: Not Applied and blank statuses are already checked by default")
-    update.add_argument("--keep-history-tabs", action="store_true", help="Retain old tabs when cross-sheet formulas require them")
+    update.add_argument("--keep-history-tabs", action="store_true", help="Always retain old tabs (automatic when cross-sheet formulas are detected)")
     update.add_argument("--reassess-rows", type=_row_selection,
                         help="Fresh assessments only for selected input-sheet Excel rows, e.g. 98,101,103-105; others use cache only")
     update.add_argument("--reassess-needed", action="store_true",

@@ -129,14 +129,22 @@ def test_default_source_refuses_ambiguous_workbooks(tmp_path, monkeypatch):
     assert len(list(tmp_path.glob("*.xlsx"))) == 2
 
 
-def test_cross_sheet_formula_stops_single_tab_export_without_archiving(tmp_path):
+@pytest.mark.parametrize("formula_sheet", ["Assistant queue", "Rejected"])
+def test_cross_sheet_formula_keeps_history_tabs_automatically(tmp_path, capsys, formula_sheet):
     source, output = tmp_path / "latest.xlsx", tmp_path / "next.xlsx"
     make_source(source)
     wb = load_workbook(source)
-    wb.active["G2"] = "='Old history'!A1"
+    if formula_sheet == "Rejected":
+        wb.create_sheet(formula_sheet)
+    wb[formula_sheet]["G2"] = "='Old history'!$A$1"
     wb.save(source)
     wb.close()
-    assert cli.main(["update", "--workbook", str(source), "--output", str(output), "--offline"]) == 2
-    assert source.exists() and not output.exists()
-    assert cli.main(["update", "--workbook", str(source), "--output", str(output), "--offline", "--keep-history-tabs"]) == 0
-    assert "Old history" in records(output)[0]
+    assert cli.main(["update", "--workbook", str(source), "--output", str(output), "--offline"]) == 0
+    assert (tmp_path / "archive" / source.name).is_file()
+    assert "Keeping workbook tabs" in capsys.readouterr().out
+    wb = load_workbook(output)
+    try:
+        assert wb["Old history"]["A1"].value == "Preserve in archive"
+        assert any(cell.value == "='Old history'!$A$1" for cell in wb[formula_sheet]["G"])
+    finally:
+        wb.close()

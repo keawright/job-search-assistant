@@ -47,7 +47,9 @@ Add one employer posting URL per line to the local `new_urls.txt` file. Then run
 ```
 
 The command reads the sole current `.xlsx` file in this folder, writes a new
-timestamped workbook, then moves older workbooks into `archive/`. Open
+timestamped workbook, then moves older workbooks into `archive/`. The update
+keeps history tabs automatically when it detects cross-sheet formulas in the
+Assistant queue or Rejected tab. Use `--keep-history-tabs` to always keep them. Open
 **Assistant queue** in the new file. Interviewing comes first, then Applied, Outstanding, Review, Elapsed-Rejected,
 Closed, and Rejected. Existing output names are refused.
 New jobs have extracted facts and review
